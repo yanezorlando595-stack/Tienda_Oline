@@ -1,0 +1,327 @@
+
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tienda Online</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 0; background: #f3f3f3; }
+    header { background: #222; color: #fff; padding: 15px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; }
+    nav a { color: #fff; margin-left: 15px; text-decoration: none; }
+    .container { width: 90%; max-width: 1200px; margin: auto; padding: 20px; }
+    .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px; }
+    .product { background: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 0 5px rgba(0,0,0,0.2); cursor: pointer; position: relative; }
+    .product img { width: 100%; border-radius: 8px; }
+    .btn { padding: 10px; background: #0066ff; color: #fff; border: none; cursor: pointer; border-radius: 5px; width: 100%; margin-top: 10px; }
+    .btn:disabled { background: #aaa; cursor: not-allowed; }
+    .btn-delete { background: #ff4444; margin-top:5px; }
+    #admin-panel, #login-form, #register-form, #checkout, #pagination { display: none; background: #fff; padding: 20px; margin-top: 20px; border-radius: 8px; }
+    input, select { width: 100%; padding: 10px; margin-top: 10px; border-radius: 5px; border: 1px solid #ccc; }
+    #pagination { display: flex; justify-content: center; gap: 10px; margin-top: 20px; }
+
+    /* Modal */
+    .modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; overflow: auto;
+             background-color: rgba(0,0,0,0.6); }
+    .modal-content { background-color: #fff; margin: 10% auto; padding: 20px; border-radius: 8px; width: 90%; max-width: 500px; position: relative; }
+    .close { position: absolute; top: 10px; right: 15px; font-size: 28px; font-weight: bold; color: #333; cursor: pointer; }
+    .modal img { width: 100%; border-radius: 8px; margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Tienda Online</h1>
+    <nav>
+      <a href="#" onclick="showSection('products')" id="nav-products">Productos</a>
+      <a href="#" onclick="showSection('login-form')" id="nav-login">Login</a>
+      <a href="#" onclick="showSection('register-form')" id="nav-register">Registro</a>
+      <a href="#" onclick="showSection('checkout')" id="nav-cart" style="display:none">Carrito</a>
+      <a href="#" onclick="showSection('admin-panel')" id="nav-admin" style="display:none">Admin</a>
+      <a href="#" onclick="logout()" id="nav-logout" style="display:none">Logout</a>
+    </nav>
+  </header>
+
+  <div class="container">
+
+    <!-- PRODUCTOS -->
+    <section id="products">
+      <h2>Productos en venta</h2>
+      <div class="product-grid" id="product-grid"></div>
+      <div id="pagination"></div>
+    </section>
+
+    <!-- REGISTRO -->
+    <section id="register-form">
+      <h2>Registro</h2>
+      <input type="text" id="reg-user" placeholder="Usuario" />
+      <input type="password" id="reg-pass" placeholder="Contraseña" />
+      <input type="text" id="reg-key" placeholder="Clave de Administrador (Opcional)" />
+      <button class="btn" onclick="register()">Registrarse</button>
+    </section>
+
+    <!-- LOGIN -->
+    <section id="login-form">
+      <h2>Login</h2>
+      <input type="text" id="log-user" placeholder="Usuario" />
+      <input type="password" id="log-pass" placeholder="Contraseña" />
+      <select id="log-role">
+        <option value="user">Cliente</option>
+        <option value="admin">Admin</option>
+      </select>
+      <button class="btn" onclick="login()">Entrar</button>
+    </section>
+
+    <!-- CARRITO -->
+    <section id="checkout">
+      <h2>Carrito</h2>
+      <div id="cart-list"></div>
+      <button class="btn" onclick="checkout()">Comprar</button>
+    </section>
+
+    <!-- ADMIN -->
+    <section id="admin-panel">
+      <h2>Panel Admin</h2>
+      <input type="text" id="p-name" placeholder="Nombre del producto" />
+      <input type="text" id="p-img" placeholder="URL de imagen" />
+      <input type="number" id="p-price" placeholder="Precio" />
+      <input type="number" id="p-stock" placeholder="Stock" />
+      <button class="btn" onclick="addProduct()">Agregar Producto</button>
+    </section>
+
+  </div>
+
+  <!-- Modal de producto -->
+  <div id="product-modal" class="modal">
+    <div class="modal-content">
+      <span class="close" onclick="closeModal()">&times;</span>
+      <img id="modal-img" src="" />
+      <h3 id="modal-name"></h3>
+      <p id="modal-price"></p>
+      <p id="modal-stock"></p>
+      <button class="btn" id="modal-add-btn">Agregar al carrito</button>
+    </div>
+  </div>
+
+  <script>
+    let users = JSON.parse(localStorage.getItem("users")) || [];
+    let products = JSON.parse(localStorage.getItem("products")) || [];
+    let cart = JSON.parse(localStorage.getItem("cart")) || [];
+    let currentUser = localStorage.getItem("currentUser") || null;
+
+    let currentPage = 1;
+    let perPage = 6;
+
+    function showSection(id) {
+      document.querySelectorAll('section').forEach(s => s.style.display = 'none');
+      document.getElementById(id).style.display = 'block';
+      if(id === 'products') renderProducts();
+      if(id === 'checkout') renderCart();
+    }
+
+    // REGISTRO
+    function register() {
+      let u = document.getElementById("reg-user").value.trim();
+      let p = document.getElementById("reg-pass").value.trim();
+      let key = document.getElementById("reg-key").value.trim();
+
+      if(!u || !p) return alert("Completa todos los campos");
+
+      let role = 'user'; 
+      if(key === '9016') role = 'admin';
+      else if(key !== '') return alert("Clave de administrador incorrecta");
+
+      if(users.some(x => x.user === u)) return alert("Usuario ya registrado");
+
+      users.push({ user: u, pass: p, role });
+      localStorage.setItem("users", JSON.stringify(users));
+      alert("Registrado correctamente como " + role);
+
+      document.getElementById("reg-user").value = '';
+      document.getElementById("reg-pass").value = '';
+      document.getElementById("reg-key").value = '';
+    }
+
+    // LOGIN
+    function login() {
+      let u = document.getElementById("log-user").value.trim();
+      let p = document.getElementById("log-pass").value.trim();
+      let selectedRole = document.getElementById("log-role").value;
+
+      let found = users.find(x => x.user === u && x.pass === p);
+      if(!found) return alert("Credenciales incorrectas");
+      if(selectedRole !== found.role) return alert("No tienes permisos para iniciar sesión como " + selectedRole);
+
+      currentUser = u;
+      localStorage.setItem("currentUser", u);
+      alert("Bienvenido " + u + " (" + found.role + ")");
+
+      document.getElementById('nav-cart').style.display = (found.role==='user') ? 'inline' : 'none';
+      document.getElementById('nav-admin').style.display = (found.role==='admin') ? 'inline' : 'none';
+      document.getElementById('nav-login').style.display='none';
+      document.getElementById('nav-register').style.display='none';
+      document.getElementById('nav-logout').style.display='inline';
+
+      showSection('products');
+    }
+
+    function logout() {
+      currentUser = null;
+      localStorage.removeItem("currentUser");
+      document.getElementById('nav-cart').style.display='none';
+      document.getElementById('nav-admin').style.display='none';
+      document.getElementById('nav-login').style.display='inline';
+      document.getElementById('nav-register').style.display='inline';
+      document.getElementById('nav-logout').style.display='none';
+      showSection('products');
+    }
+
+    // ADMIN - AGREGAR PRODUCTO
+    function addProduct() {
+      let name = document.getElementById("p-name").value.trim();
+      let img = document.getElementById("p-img").value.trim();
+      let price = document.getElementById("p-price").value;
+      let stock = document.getElementById("p-stock").value;
+
+      if(!name || !img || !price || !stock) return alert("Completa todos los campos");
+
+      products.push({ name, img, price, stock });
+      localStorage.setItem("products", JSON.stringify(products));
+      alert("Producto agregado");
+      document.getElementById("p-name").value='';
+      document.getElementById("p-img").value='';
+      document.getElementById("p-price").value='';
+      document.getElementById("p-stock").value='';
+      renderProducts();
+    }
+
+    // ELIMINAR PRODUCTO (solo admin)
+    function deleteProduct(i) {
+      if(!currentUser) return alert("Solo administradores pueden eliminar productos");
+      let user = users.find(u => u.user === currentUser);
+      if(user.role !== 'admin') return alert("Solo administradores pueden eliminar productos");
+
+      if(!confirm("¿Eliminar este producto?")) return;
+      products.splice(i,1);
+      localStorage.setItem("products", JSON.stringify(products));
+      renderProducts();
+    }
+
+    // RENDER PRODUCTOS
+    function renderProducts() {
+      let grid = document.getElementById("product-grid");
+      grid.innerHTML = "";
+
+      let start = (currentPage-1)*perPage;
+      let end = start + perPage;
+      let pageProducts = products.slice(start, end);
+
+      pageProducts.forEach((p, i) => {
+        let adminBtn = "";
+        let user = currentUser ? users.find(u => u.user === currentUser) : null;
+        if(user && user.role === 'admin') {
+          adminBtn = `<button class="btn btn-delete" onclick="deleteProduct(${start+i}); event.stopPropagation();">Eliminar</button>`;
+        }
+        grid.innerHTML += `
+          <div class="product" onclick="openModal(${start+i})">
+            <img src="${p.img}" />
+            <h3>${p.name}</h3>
+            <p>$${p.price}</p>
+            <p>Stock: ${p.stock}</p>
+            ${adminBtn}
+          </div>
+        `;
+      });
+
+      renderPagination();
+    }
+
+    function renderPagination() {
+      let totalPages = Math.ceil(products.length / perPage);
+      let pagination = document.getElementById("pagination");
+      pagination.innerHTML = "";
+      for(let i=1; i<=totalPages; i++) {
+        let btn = document.createElement("button");
+        btn.textContent = i;
+        btn.className = "btn";
+        btn.onclick = () => { currentPage = i; renderProducts(); };
+        if(i === currentPage) btn.style.background = "#0044aa";
+        pagination.appendChild(btn);
+      }
+    }
+
+    // CARRITO
+    function addToCart(i) {
+      if(products[i].stock <= 0) return alert("Producto agotado");
+      cart.push(products[i]);
+      products[i].stock--;
+      localStorage.setItem("cart", JSON.stringify(cart));
+      localStorage.setItem("products", JSON.stringify(products));
+      renderProducts();
+      alert("Producto añadido");
+      closeModal();
+    }
+
+    function renderCart() {
+      let c = document.getElementById("cart-list");
+      c.innerHTML = "";
+      cart.forEach((p) => {
+        c.innerHTML += `<p>${p.name} - $${p.price}</p>`;
+      });
+    }
+
+    function checkout() {
+      if(!currentUser) return alert("Inicia sesión para comprar");
+      if(cart.length === 0) return alert("El carrito está vacío");
+
+      alert("Compra realizada. Gracias por tu pedido!");
+      cart = [];
+      localStorage.setItem("cart", JSON.stringify(cart));
+      renderCart();
+    }
+
+    // MODAL
+    let modal = document.getElementById("product-modal");
+    let modalImg = document.getElementById("modal-img");
+    let modalName = document.getElementById("modal-name");
+    let modalPrice = document.getElementById("modal-price");
+    let modalStock = document.getElementById("modal-stock");
+    let modalAddBtn = document.getElementById("modal-add-btn");
+    let currentModalIndex = 0;
+
+    function openModal(i) {
+      let p = products[i];
+      currentModalIndex = i;
+      modalImg.src = p.img;
+      modalName.textContent = p.name;
+      modalPrice.textContent = `$${p.price}`;
+      modalStock.textContent = `Stock: ${p.stock}`;
+      modalAddBtn.disabled = p.stock <= 0;
+      modal.style.display = "block";
+    }
+
+    function closeModal() {
+      modal.style.display = "none";
+    }
+
+    window.onclick = function(event) {
+      if(event.target == modal) closeModal();
+    }
+
+    modalAddBtn.onclick = function() {
+      addToCart(currentModalIndex);
+    }
+
+    window.onload = () => {
+      renderProducts();
+      if(currentUser) {
+        let user = users.find(u => u.user === currentUser);
+        document.getElementById('nav-cart').style.display = (user.role==='user') ? 'inline' : 'none';
+        document.getElementById('nav-admin').style.display = (user.role==='admin') ? 'inline' : 'none';
+        document.getElementById('nav-login').style.display='none';
+        document.getElementById('nav-register').style.display='none';
+        document.getElementById('nav-logout').style.display='inline';
+      }
+    };
+  </script>
+</body>
+</html>
